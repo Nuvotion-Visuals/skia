@@ -323,6 +323,42 @@ void populate_subpass_dependencies(const VulkanSharedContext* context,
         dependency.dstAccessMask =
                 VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     }
+
+    // The color attachment is GENERAL within the render pass and COLOR_ATTACHMENT_OPTIMAL outside
+    // it, so beginning and ending the render pass each transition its layout. Without explicit
+    // external dependencies the implicit ones apply, whose TOP_OF_PIPE source and BOTTOM_OF_PIPE
+    // destination leave those transitions unordered against the barriers recorded around the
+    // render pass (all of which use COLOR_ATTACHMENT_OUTPUT for an attachment layout).
+    SubpassDependency& incoming = deps.push_back();
+    incoming = defaultSubpassDependency;
+    incoming.srcSubpass = VK_SUBPASS_EXTERNAL;
+    incoming.dstSubpass = 0;
+    // An explicit external dependency replaces the implicit one for every attachment, so this one
+    // also covers the depth-stencil attachment as the implicit one did.
+    incoming.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    incoming.srcAccessMask =
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    incoming.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    incoming.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                             VK_ACCESS_INPUT_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+    SubpassDependency& outgoing = deps.push_back();
+    outgoing = defaultSubpassDependency;
+    outgoing.srcSubpass = mainSubpassIdx;
+    outgoing.dstSubpass = VK_SUBPASS_EXTERNAL;
+    outgoing.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    outgoing.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    outgoing.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    outgoing.dstAccessMask =
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 }
 
 template <typename SubpassDescription, typename AttachmentReference>
