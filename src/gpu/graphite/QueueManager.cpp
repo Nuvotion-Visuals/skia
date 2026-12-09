@@ -92,6 +92,10 @@ InsertStatus QueueManager::addRecording(const InsertRecordingInfo& info, Context
     // Configure the callback before validation so that failures are propagated to the finish
     // procs that were registered on `info` as well.
     GpuStatsFlags activeStatsFlags = GpuStatsFlags::kNone;
+    // Set once the command buffer holds the stats query's start: a failure after it ends the
+    // query too, since the buffer is still submitted and its stats read with
+    // VK_QUERY_RESULT_WAIT_BIT, which never returns for a timestamp that was never written.
+    bool statsQueryStarted = false;
     sk_sp<RefCntedCallback> callback;
     if (info.fFinishedWithStatsProc) {
         activeStatsFlags = info.fGpuStatsFlags;
@@ -110,6 +114,9 @@ InsertStatus QueueManager::addRecording(const InsertRecordingInfo& info, Context
 
 #define RETURN_FAIL_IF(failureCase, status, fmt, ...)                   \
     if (failureCase) {                                                  \
+        if (statsQueryStarted) {                                        \
+            fCurrentCommandBuffer->endStatsQuery(activeStatsFlags);     \
+        }                                                               \
         if (callback) { callback->setFailureResult(); }                 \
         if (info.fRecording) {                                          \
             info.fRecording->priv().setFailureResultForFinishedProcs(); \
@@ -188,7 +195,9 @@ InsertStatus QueueManager::addRecording(const InsertRecordingInfo& info, Context
     SIMULATE_FAIL(InsertStatus::kPromiseImageInstantiationFailed);
 
     if (activeStatsFlags != GpuStatsFlags::kNone) {
-        if (!fCurrentCommandBuffer->startStatsQuery(activeStatsFlags)) {
+        if (fCurrentCommandBuffer->startStatsQuery(activeStatsFlags)) {
+            statsQueryStarted = true;
+        } else {
             activeStatsFlags = GpuStatsFlags::kNone;
         }
     }
